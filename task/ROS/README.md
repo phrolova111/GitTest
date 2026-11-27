@@ -66,3 +66,217 @@ ros2 topic echo /target_position
 环境配置见[环境准备](../../ENV_SETUP.md)，相关教程见[学习资料与路径](../../LEARNING_RESOURCES.md)。
 
 [返回培训考核首页](../../README.md)
+
+
+
+
+
+
+## 实现与运行说明
+
+### 运行环境
+
+- Ubuntu 22.04.5 LTS
+- ROS2 Humble
+- Python 3.10.12
+- OpenCV 4.5.4
+- CPU：4 核
+- ROS 中间件：CycloneDDS
+- 图像分辨率：640×480
+- 图像编码：bgr8
+
+### 依赖安装
+
+```bash
+sudo apt update
+sudo apt install -y \
+  ros-humble-cv-bridge \
+  ros-humble-rmw-cyclonedds-cpp \
+  python3-opencv \
+  python3-colcon-common-extensions
+```
+
+### 功能包结构
+
+```text
+task/ROS/
+├── src/
+│   └── rm_vision_sim/
+│       ├── launch/
+│       │   └── tracking_sim.launch.py
+│       ├── rm_vision_sim/
+│       │   ├── __init__.py
+│       │   ├── camera_node.py
+│       │   ├── detector_node.py
+│       │   └── logger_node.py
+│       ├── resource/rm_vision_sim
+│       ├── package.xml
+│       ├── setup.cfg
+│       └── setup.py
+├── docs/
+│   └── ros_demo.webm
+├── test.sh
+└── README.md
+```
+
+### 节点与话题
+
+| 节点 | 功能 | 话题 | 消息类型 |
+| --- | --- | --- | --- |
+| `camera_node` | 生成并发布蓝圆图像 | `/image_raw` | `sensor_msgs/msg/Image` |
+| `detector_node` | 检测蓝圆并计算中心 | `/image_raw` 订阅 | `sensor_msgs/msg/Image` |
+| `detector_node` | 发布蓝圆中心坐标 | `/target_position` | `geometry_msgs/msg/PointStamped` |
+| `logger_node` | 打印目标坐标 | `/target_position` 订阅 | `geometry_msgs/msg/PointStamped` |
+
+### 实现思路
+
+`camera_node` 创建 640×480 的黑色 BGR 图像，绘制半径 20 的蓝色实心圆，并通过定时器以约 10 Hz 发布到 `/image_raw`。蓝圆每次移动少量像素，碰到图像边界时改变方向。
+
+`detector_node` 使用 `cv_bridge` 将 ROS2 图像转换为 OpenCV BGR 图像，再转换为 HSV。蓝色区域使用以下阈值提取：
+
+```python
+lower_blue = np.array([100, 100, 80])
+upper_blue = np.array([140, 255, 255])
+```
+
+随后使用形态学开闭运算去除噪点，查找所有轮廓并选择面积最大的轮廓。通过图像矩计算轮廓中心，并发布带有原始图像时间戳的 `PointStamped` 消息。
+
+`logger_node` 订阅 `/target_position`，持续打印：
+
+```text
+Target detected at: [x=..., y=...]
+```
+
+### 构建
+
+执行目录：
+
+```bash
+cd task/ROS
+```
+
+命令：
+
+```bash
+source /opt/ros/humble/setup.bash
+export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
+
+colcon build --symlink-install --packages-select rm_vision_sim
+source install/setup.bash
+```
+
+### 分别运行节点
+
+每个终端都需要加载环境：
+
+```bash
+source /opt/ros/humble/setup.bash
+export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
+source ~/code/GitTest/task/ROS/install/setup.bash
+```
+
+运行相机：
+
+```bash
+ros2 run rm_vision_sim camera_node
+```
+
+运行检测器：
+
+```bash
+ros2 run rm_vision_sim detector_node
+```
+
+运行日志节点：
+
+```bash
+ros2 run rm_vision_sim logger_node
+```
+
+### 统一启动
+
+```bash
+cd task/ROS
+source /opt/ros/humble/setup.bash
+export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
+source install/setup.bash
+
+ros2 launch rm_vision_sim tracking_sim.launch.py
+```
+
+也可以直接运行：
+
+```bash
+cd task/ROS
+bash test.sh
+```
+
+`test.sh` 会构建功能包、加载工作空间，并启动三个节点。测试结束后使用 `Ctrl+C` 停止。
+
+### 验证方法
+
+统一启动成功后，在另一个加载了相同环境的终端执行：
+
+```bash
+ros2 node list
+ros2 topic list
+ros2 topic info /image_raw
+ros2 topic info /target_position
+ros2 topic echo /target_position --field point
+```
+
+预期节点：
+
+```text
+/camera_node
+/detector_node
+/logger_node
+```
+
+预期话题消息类型：
+
+```text
+/image_raw: sensor_msgs/msg/Image
+/target_position: geometry_msgs/msg/PointStamped
+```
+
+### 实际运行结果
+
+camera 节点内部发布频率稳定在约 10 Hz，实际日志示例：
+
+```text
+internal publish rate: 9.90 Hz, x=237.0, y=200.0
+internal publish rate: 10.00 Hz, x=137.0, y=250.0
+internal publish rate: 10.01 Hz, x=213.0, y=204.0
+internal publish rate: 9.98 Hz, x=233.0, y=120.0
+```
+
+三个节点通过统一 Launch 启动成功，logger 持续收到并打印坐标：
+
+```text
+Target detected at: [x=317.0, y=238.0]
+Target detected at: [x=314.0, y=236.0]
+Target detected at: [x=311.0, y=234.0]
+Target detected at: [x=308.0, y=232.0]
+Target detected at: [x=305.0, y=230.0]
+Target detected at: [x=302.0, y=228.0]
+```
+
+坐标持续变化，说明检测结果来自移动蓝圆，且三个节点通信正常。
+
+### 运行录屏
+
+[ROS2 蓝圆检测与通信运行录屏](docs/ros_demo.webm)
+
+### 已知问题
+
+在当前 VMware Ubuntu 环境中，`ros2 topic hz /image_raw` 的统计数据低于 camera 内部发布频率。每帧图像约占用 0.9 MB，Python 版 `ros2 topic hz` 处理大型 `Image.data` 时容易积压。camera 内部定时器日志稳定在约 10 Hz，detector 能持续接收图像并输出变化的坐标。
+
+`rqt_image_view` 连续处理大图像时可能出现停止刷新或意外退出。验收录屏中包含蓝圆画面、三个节点运行日志以及持续变化的坐标输出。
+
+### 参考资料
+
+- ROS2 Humble 官方教程：https://docs.ros.org/en/humble/Tutorials.html
+- 动手学 ROS2：https://fishros.com/d2lros2/#/
+- OpenCV：https://docs.opencv.org/4.x/
+- cv_bridge：https://github.com/ros-perception/vision_opencv/tree/humble/cv_bridge

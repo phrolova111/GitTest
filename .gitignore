@@ -9,3 +9,9 @@ __pycache__/
 task/Recognition/data/
 task/Recognition/weights/
 
+# ROS build and runtime outputs
+task/ROS/build/
+task/ROS/install/
+task/ROS/log/
+task/ROS/**/__pycache__/
+task/ROS/**/*.pyc
