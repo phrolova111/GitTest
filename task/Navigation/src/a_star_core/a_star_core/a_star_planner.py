@@ -64,101 +64,157 @@ class AStarPlanner:
         self.motion = self.get_motion_model()       # 8 邻域移动模型
         self.calc_obstacle_map(ox, oy)              # 根据障碍物生成地图
 
-    def planning(self, sx: float, sy: float, gx: float, gy: float) -> Tuple[List[float], List[float]]:
+    def planning(
+        self,
+        sx: float,
+        sy: float,
+        gx: float,
+        gy: float,
+    ) -> Tuple[List[float], List[float]]:
         """
-        执行 A* 路径规划。
+        使用八邻域 A* 搜索从起点到目标的路径。
 
-        输入：
-        - sx, sy : 起点坐标（世界坐标）
-        - gx, gy : 终点坐标（世界坐标）
-
-        输出：
-        - rx, ry : 规划路径坐标列表
-
-        注意：本实现返回的路径**默认是从终点回溯到起点**。
-        上层若需要起点到终点的顺序，请在外部反转列表。
+        返回顺序为：目标点 → 起点。
+        上层节点会反转列表后再发布。
         """
-
-        # 将起终点转换为栅格索引
         start_node = self.Node(
-            self.calc_xy_index(sx, self.min_x), # 将起点坐标转换为栅格索引，x坐标
-            self.calc_xy_index(sy, self.min_y), # 将起点坐标转换为栅格索引，y坐标
-            0.0,                                # 起点到当前节点的累计代价 g(n)
-            -1,                                 # 父节点索引，用于回溯路径，-1表示没有父节点
+            self.calc_xy_index(sx, self.min_x),
+            self.calc_xy_index(sy, self.min_y),
+            0.0,
+            -1,
         )
+
         goal_node = self.Node(
-            self.calc_xy_index(gx, self.min_x), # 将终点坐标转换为栅格索引，x坐标
-            self.calc_xy_index(gy, self.min_y), # 将终点坐标转换为栅格索引，y坐标
-            0.0,                                # 终点到当前节点的累计代价 g(n)
-            -1,                                 # 父节点索引，用于回溯路径，-1表示没有父节点
+            self.calc_xy_index(gx, self.min_x),
+            self.calc_xy_index(gy, self.min_y),
+            0.0,
+            -1,
         )
 
-        # open_set：待扩展节点，closed_set：已扩展节点
-        open_set: Dict[int, AStarPlanner.Node] = {}                 # 待扩展节点集合，键为栅格索引，值为节点对象
-        closed_set: Dict[int, AStarPlanner.Node] = {}               # 已扩展节点集合，键为栅格索引，值为节点对象，初始为空字典（初始化）  
-        open_set[self.calc_grid_index(start_node)] = start_node     # 将起点加入 open_set，[]内为键，start_node为值（Node对象）
+        if not self.verify_node(start_node):
+            return [], []
 
-        # TODO(student): 实现 A* 主循环
-        # 建议步骤（伪代码）:
-        #   while open_set not empty:
-        #       1) 选择 f = g + h 最小的节点作为 current
-        #       2) 若 current 为目标节点：记录 parent/cost 后退出循环
-        #       3) 将 current 从 open_set 移到 closed_set
-        #       4) 扩展 8 邻域（self.motion）
-        #           - 生成邻居节点 Node
-        #           - 越界/碰撞 -> 跳过 (self.verify_node)
-        #           - 若在 closed_set -> 跳过
-        #           - 若不在 open_set 或更短路径 -> 更新
-        #
-        # 提示:
-        # - f = g + h，其中 h 可调用 self.calc_heuristic(goal_node, node)
-        # - open_set/closed_set 的 key 为 self.calc_grid_index(node)
-        # - 搜索失败时可以返回空路径（[], []），或按原实现返回回溯路径
-        #
-        # 完成后，记得回溯路径并返回:
-        #   rx, ry = self.calc_final_path(goal_node, closed_set)
-        #   return rx, ry
-        raise NotImplementedError(
-            "A* 主循环未实现：请完成 planning() 中的 TODO 后再运行。"
+        if not self.verify_node(goal_node):
+            return [], []
+
+        open_set: Dict[int, AStarPlanner.Node] = {}
+        closed_set: Dict[int, AStarPlanner.Node] = {}
+
+        start_index = self.calc_grid_index(start_node)
+        open_set[start_index] = start_node
+
+        found = False
+
+        while open_set:
+            # 从待扩展集合中选择 f = g + h 最小的节点。
+            current_index = min(
+                open_set,
+                key=lambda index: (
+                    open_set[index].cost
+                    + self.calc_heuristic(
+                        open_set[index],
+                        goal_node,
+                    )
+                ),
+            )
+
+            current_node = open_set[current_index]
+
+            # 找到目标后记录目标节点信息。
+            if (
+                current_node.x == goal_node.x
+                and current_node.y == goal_node.y
+            ):
+                goal_node.x = current_node.x
+                goal_node.y = current_node.y
+                goal_node.cost = current_node.cost
+                goal_node.parent_index = current_node.parent_index
+                found = True
+                break
+
+            # 将当前节点从 open_set 移到 closed_set。
+            open_set.pop(current_index)
+            closed_set[current_index] = current_node
+
+            # 扩展八个相邻节点。
+            for motion_x, motion_y, move_cost in self.motion:
+                candidate = self.Node(
+                    current_node.x + int(motion_x),
+                    current_node.y + int(motion_y),
+                    current_node.cost + move_cost,
+                    current_index,
+                )
+
+                # 排除越界节点和障碍节点。
+                if not self.verify_node(candidate):
+                    continue
+
+                candidate_index = self.calc_grid_index(candidate)
+
+                # 已扩展节点不再处理。
+                if candidate_index in closed_set:
+                    continue
+
+                # 如果节点尚未出现，或者发现更短路径，则更新。
+                if (
+                    candidate_index not in open_set
+                    or candidate.cost
+                    < open_set[candidate_index].cost
+                ):
+                    open_set[candidate_index] = candidate
+
+        if not found:
+            return [], []
+
+        return self.calc_final_path(
+            goal_node,
+            closed_set,
         )
 
-    def calc_final_path(self, goal_node: Node, closed_set: Dict[int, Node]) -> Tuple[List[float], List[float]]:
-        """
-        回溯生成路径。
+    def calc_final_path(
+        self,
+        goal_node: Node,
+        closed_set: Dict[int, Node],
+    ) -> Tuple[List[float], List[float]]:
+        rx: List[float] = []
+        ry: List[float] = []
 
-        从终点开始，沿 parent_index 逐步回溯到起点。
-        """
+        node = goal_node
 
-        # TODO(student): 回溯路径
-        # 提示:
-        # - 从 goal_node 开始，沿 parent_index 回溯到 -1
-        # - 使用 self.calc_grid_position(...) 将栅格索引转回世界坐标
-        # - closed_set 的 key 是节点索引（calc_grid_index）
-        raise NotImplementedError(
-            "路径回溯未实现：请完成 calc_final_path() 中的 TODO 后再运行。"
-        )
+        while True:
+            rx.append(
+                self.calc_grid_position(
+                    node.x,
+                    self.min_x,
+                )
+            )
+            ry.append(
+                self.calc_grid_position(
+                    node.y,
+                    self.min_y,
+                )
+            )
+
+            if node.parent_index == -1:
+                break
+
+            parent_node = closed_set.get(node.parent_index)
+
+            if parent_node is None:
+                return [], []
+
+            node = parent_node
+
+        return rx, ry
 
     @staticmethod
     def calc_heuristic(n1: Node, n2: Node) -> float:
-        """
-        启发式函数 h(n)。
-
-        这里使用欧氏距离，可根据需要替换为：
-        - 曼哈顿距离
-        - 对角距离
-        """
-
-        # TODO(student): 实现启发式函数 h(n)
-        # 建议之一（欧氏距离）:
-        #   w = 1.0
-        #   return w * math.hypot(n1.x - n2.x, n1.y - n2.y)
-        #
-        # 也可尝试：
-        # - 曼哈顿距离: abs(dx) + abs(dy)
-        # - 对角距离（Diagonal/Octile）
-        raise NotImplementedError(
-            "启发式函数未实现：请完成 calc_heuristic() 中的 TODO 后再运行。"
+        """使用欧氏距离估计两个节点之间的距离。"""
+        return math.hypot(
+            n1.x - n2.x,
+            n1.y - n2.y,
         )
+    
 
     def calc_grid_position(self, index: int, min_position: float) -> float:
         """

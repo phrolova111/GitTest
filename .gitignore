@@ -15,3 +15,10 @@ task/ROS/install/
 task/ROS/log/
 task/ROS/**/__pycache__/
 task/ROS/**/*.pyc
+
+# Navigation build and runtime outputs
+task/Navigation/build/
+task/Navigation/install/
+task/Navigation/log/
+task/Navigation/**/__pycache__/
+task/Navigation/**/*.pyc

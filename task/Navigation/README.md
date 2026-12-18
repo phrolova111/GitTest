@@ -81,3 +81,23 @@ Python 模板已提供坐标转换、移动模型和 `verify_node()`。待扩展
 6. [Nav2 Humble 项目说明](https://github.com/ros-navigation/navigation2/blob/humble/README.md)：了解导航系统的组成。
 7. [PythonRobotics 路径规划算法](https://atsushisakai.github.io/PythonRobotics/modules/5_path_planning/path_planning.html)：对比其他规划算法。
 8. [Nav2 规划器接口](https://github.com/ros-navigation/navigation2/blob/humble/nav2_core/include/nav2_core/global_planner.hpp)和 [NavFn 实现](https://github.com/ros-navigation/navigation2/blob/humble/nav2_navfn_planner/src/navfn_planner.cpp)：了解规划器接口和实现。
+
+
+
+
+
+
+## Python A* 实现与演示
+
+Python 部分补全了以下函数：
+
+- `planning()`：使用八邻域 A* 搜索路径
+- `calc_final_path()`：沿父节点回溯路径
+- `calc_heuristic()`：使用欧氏距离作为启发式代价
+
+移动代价：
+
+- 上下左右：1
+- 斜向：sqrt(2)
+
+[Python A* 路径规划演示视频](https://github.com/phrolova111/GitTest/releases/download/navigation-python-v1/python_astar_demo.mp4)
