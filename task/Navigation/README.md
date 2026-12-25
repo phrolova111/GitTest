@@ -101,3 +101,144 @@ Python 部分补全了以下函数：
 - 斜向：sqrt(2)
 
 [Python A* 路径规划演示视频](https://github.com/phrolova111/GitTest/releases/download/navigation-python-v1/python_astar_demo.mp4)
+
+
+
+
+
+
+## C++ A* 实现
+
+C++ 版本创建了独立的 `ament_cmake` 功能包：
+
+```text
+src/a_star_cpp/
+├── CMakeLists.txt
+├── package.xml
+├── include/a_star_cpp/
+│   └── a_star_planner.hpp
+├── src/
+│   ├── a_star_planner.cpp
+│   └── planner_node.cpp
+└── launch/
+    └── a_star_cpp_demo.launch.py
+```
+
+### 实现思路
+
+C++ A* 核心由 `AStarPlanner` 类实现：
+
+- 将世界坐标转换为栅格索引。
+- 使用欧氏距离计算启发式代价 `h`。
+- 使用优先队列选择 `f = g + h` 最小的节点。
+- 使用八邻域扩展节点。
+- 直移代价为 `1`，斜移代价为 `sqrt(2)`。
+- 跳过越界、障碍和已处理节点。
+- 更新更短累计代价时记录新的父节点。
+- 找到目标后沿父节点回溯。
+- 最终返回起点到目标的世界坐标路径。
+- 无路可达时返回空路径。
+
+斜向移动时还会检查相邻的两个正交栅格，避免路径从两个障碍之间穿过去。
+
+### C++ ROS2 规划节点
+
+`planner_node.cpp` 完成以下功能：
+
+- 使用 compatible transient-local QoS 订阅 `/map`。
+- 订阅 `/start`、`/initialpose` 和 `/goal`。
+- 将未知区域按障碍物处理。
+- 将地图边界按障碍物处理。
+- 支持通过 `robot_radius` 膨胀障碍物。
+- 将 `nav_msgs/msg/OccupancyGrid` 转换为内部 `GridMap`。
+- 调用 C++ `AStarPlanner`。
+- 将规划结果转换为 `nav_msgs/msg/Path`。
+- 发布起点到目标顺序的 `/path`。
+- 起终点无效或无路可达时发布空路径。
+
+### C++ 构建
+
+执行目录：
+
+```bash
+cd task/Navigation
+```
+
+加载环境：
+
+```bash
+source /opt/ros/humble/setup.bash
+```
+
+构建 Python 和 C++ 功能包：
+
+```bash
+colcon build --symlink-install \
+  --packages-select a_star_core a_star_ros2 a_star_cpp
+
+source install/setup.bash
+```
+
+### C++ 运行
+
+```bash
+ros2 launch a_star_cpp a_star_cpp_demo.launch.py
+```
+
+该 Launch 同时启动：
+
+```text
+a_star_ros2/map_provider_node
+a_star_cpp/planner_node
+rviz2
+```
+
+RViz 中：
+
+```text
+2D Pose Estimate  设置起点
+2D Goal Pose      设置目标点
+```
+
+正常规划时终端输出：
+
+```text
+C++ A* planner node started
+Path planned with ... poses
+```
+
+无效起终点或不可达时输出：
+
+```text
+No valid path found
+```
+
+并发布空的 `/path`。
+
+### 话题
+
+| 话题 | 消息类型 | 作用 |
+| --- | --- | --- |
+| `/map` | `nav_msgs/msg/OccupancyGrid` | 地图 |
+| `/start` | `geometry_msgs/msg/PoseStamped` | 起点 |
+| `/initialpose` | `geometry_msgs/msg/PoseWithCovarianceStamped` | RViz 起点 |
+| `/goal` | `geometry_msgs/msg/PoseStamped` | 目标 |
+| `/path` | `nav_msgs/msg/Path` | A* 路径 |
+
+C++ 规划节点运行时，不要同时启动 Python 的 `a_star_ros2/planner_node`，避免两个节点同时发布 `/path`。
+
+### 实际验证
+
+C++ 版本完成了以下验证：
+
+- 起终点相同：返回该位置。
+- 无效或障碍起终点：发布空路径。
+- 正常起终点：生成绕障路径。
+- 更换目标：自动重新规划。
+- 路径按起点到目标排列。
+- 相邻路径点满足八邻域。
+- 路径不穿过障碍。
+
+### C++ 演示视频
+
+[C++ A* 路径规划演示视频](https://github.com/phrolova111/GitTest/releases/download/navigation-cpp-v1/cpp_astar_demo.mp4)
